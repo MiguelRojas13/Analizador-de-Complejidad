@@ -407,16 +407,15 @@ with tab3:
 
 # Footer
 st.divider()
-col1, col2, col3 = st.columns(3)
+col1, col2 = st.columns(2)
 with col1:
-    st.markdown("📚 [Documentación](https://github.com/)")
+    st.markdown("📚 [Documentación](https://github.com/MiguelRojas13/Analizador-de-Complejidad)")
 with col2:
-    st.markdown("🐛 [Reportar bug](https://github.com/)")
-with col3:
-    st.markdown("⭐ [GitHub](https://github.com/)")
+    st.markdown("⭐ [GitHub](https://github.com/MiguelRojas13)")
 
 st.markdown("""
 <div style='text-align: center; color: #666; margin-top: 20px;'>
-    <p>Desarrollado con ❤️ usando Streamlit y Groq | Versión 1.0.0</p>
+    <p>Realizado para la materia de Análisis y Diseño de Algoritmos 2025-2</p>
+    <p style='margin-top: 5px;'>Desarrollado con ❤️ usando Streamlit y Groq | Versión 1.0.0</p>
 </div>
 """, unsafe_allow_html=True)
