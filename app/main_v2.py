@@ -1,0 +1,303 @@
+"""
+Aplicación principal mejorada de Streamlit para el analizador de complejidades.
+"""
+
+import streamlit as st
+import os
+
+from core.analyzer import ComplexityAnalyzer
+from core.models import AnalysisResult
+from llm.groq_client import GroqClient
+from ui.components import (
+    render_complexity_badge,
+    render_metric_card,
+    render_step_by_step,
+    render_info_box,
+    render_section_header
+)
+from ui.diagrams import DiagramComponent
+from data.examples import get_all_examples, get_categories
+from config import config
+
+# Configuración de la página
+st.set_page_config(
+    page_title=config.PAGE_TITLE,
+    page_icon=config.PAGE_ICON,
+    layout=config.LAYOUT,
+    initial_sidebar_state=config.SIDEBAR_STATE
+)
+
+# Título principal
+st.title("📊 Analizador de Complejidades Algorítmicas")
+st.markdown("Analiza la complejidad computacional de algoritmos en pseudocódigo usando IA")
+
+# Inicializar session state
+if 'analysis_result' not in st.session_state:
+    st.session_state.analysis_result = None
+if 'chat_messages' not in st.session_state:
+    st.session_state.chat_messages = []
+if 'selected_code' not in st.session_state:
+    st.session_state.selected_code = ""
+
+# Sidebar - Configuración
+with st.sidebar:
+    st.header("⚙️ Configuración")
+
+    # API Key
+    api_key = st.text_input(
+        "Groq API Key",
+        type="password",
+        value=config.GROQ_API_KEY,
+        help="Ingresa tu API key de Groq"
+    )
+
+    if not api_key:
+        st.warning("⚠️ Por favor ingresa tu API key de Groq")
+        st.markdown("[🔑 Obtén tu API key aquí](https://console.groq.com)")
+        st.stop()
+
+    st.divider()
+
+    # Ejemplos
+    st.header("📚 Galería de Ejemplos")
+
+    examples = get_all_examples()
+    categories = get_categories()
+
+    # Filtro por categoría
+    category_filter = st.selectbox(
+        "Filtrar por categoría:",
+        ["Todas"] + categories
+    )
+
+    # Filtrar ejemplos
+    if category_filter == "Todas":
+        filtered_examples = examples
+    else:
+        filtered_examples = {
+            name: data for name, data in examples.items()
+            if data["category"] == category_filter
+        }
+
+    selected_example = st.selectbox(
+        "Selecciona un ejemplo:",
+        ["Personalizado"] + list(filtered_examples.keys())
+    )
+
+    # Mostrar descripción del ejemplo
+    if selected_example != "Personalizado":
+        example_data = filtered_examples[selected_example]
+        st.caption(f"📝 {example_data['description']}")
+        st.caption(f"🏷️ Categoría: {example_data['category']}")
+
+    if st.button("📋 Cargar Ejemplo", use_container_width=True):
+        if selected_example != "Personalizado":
+            st.session_state.selected_code = filtered_examples[selected_example]["code"]
+            st.success(f"✅ Ejemplo '{selected_example}' cargado")
+            st.rerun()
+
+# Layout principal con tabs
+tab1, tab2, tab3 = st.tabs(["📝 Editor", "📊 Resultados", "💬 Chat"])
+
+# Tab 1: Editor
+with tab1:
+    render_section_header("Editor de Pseudocódigo", "✍️")
+
+    # Editor de código
+    default_code = st.session_state.selected_code or """FOR i = 1 TO n DO
+    FOR j = 1 TO n DO
+        sum = sum + A[i][j]
+    END FOR
+END FOR"""
+
+    pseudocode = st.text_area(
+        "Ingresa tu pseudocódigo:",
+        value=default_code,
+        height=350,
+        help="Escribe tu algoritmo en pseudocódigo usando estructuras como FOR, WHILE, IF, etc."
+    )
+
+    col1, col2, col3 = st.columns([2, 1, 1])
+    with col1:
+        analyze_button = st.button("🔍 Analizar Complejidad", type="primary", use_container_width=True)
+    with col2:
+        if st.button("🗑️ Limpiar", use_container_width=True):
+            st.session_state.selected_code = ""
+            st.rerun()
+    with col3:
+        lines = len(pseudocode.split('\n'))
+        st.metric("Líneas", lines)
+
+    # Análisis
+    if analyze_button:
+        if not pseudocode.strip():
+            st.error("⚠️ Por favor ingresa un pseudocódigo válido")
+        else:
+            try:
+                with st.spinner("🔄 Analizando complejidad..."):
+                    # Inicializar cliente y analizador
+                    client = GroqClient(api_key)
+                    analyzer = ComplexityAnalyzer(client)
+
+                    # Analizar
+                    result = analyzer.analyze(pseudocode)
+                    st.session_state.analysis_result = result
+                    st.session_state.chat_messages = []  # Limpiar chat
+
+                    st.success("✅ Análisis completado exitosamente")
+                    st.balloons()
+                    render_info_box(
+                        "Análisis Completado",
+                        "Ve a la pestaña 'Resultados' para ver el análisis detallado",
+                        "success"
+                    )
+
+            except Exception as e:
+                st.error(f"❌ Error al analizar: {str(e)}")
+                render_info_box(
+                    "Error de Análisis",
+                    f"Detalles técnicos: {str(e)}",
+                    "error"
+                )
+
+# Tab 2: Resultados
+with tab2:
+    if st.session_state.analysis_result is None:
+        render_info_box(
+            "Sin Análisis",
+            "Primero analiza un algoritmo en la pestaña 'Editor' para ver los resultados.",
+            "info"
+        )
+    else:
+        result: AnalysisResult = st.session_state.analysis_result
+
+        # Complejidad
+        render_section_header("Complejidad Computacional", "🎯")
+
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            render_metric_card("Peor Caso (Big O)", result.complexity.big_o, "🔴")
+        with col2:
+            render_metric_card("Mejor Caso (Big Ω)", result.complexity.big_omega, "🟢")
+        with col3:
+            render_metric_card("Caso Promedio (Big Θ)", result.complexity.big_theta, "🟡")
+
+        if result.complexity.tight_bound:
+            st.info(f"📌 **Cota Fuerte:** {result.complexity.tight_bound}")
+
+        # Badge de eficiencia
+        render_complexity_badge(result.efficiency_badge.value)
+
+        st.divider()
+
+        # Tipo y Patrón
+        col1, col2 = st.columns(2)
+        with col1:
+            st.subheader("📂 Tipo de Algoritmo")
+            st.markdown(f"**{result.algorithm_type.value.capitalize()}**")
+
+        with col2:
+            st.subheader("🏷️ Patrón Detectado")
+            pattern_text = result.pattern_detected.value if result.pattern_detected else "No detectado"
+            st.markdown(f"**{pattern_text}**")
+
+        # Relación de recurrencia
+        if result.recurrence_relation:
+            st.subheader("🔢 Relación de Recurrencia")
+            st.code(result.recurrence_relation, language="text")
+
+        st.divider()
+
+        # Análisis paso a paso
+        render_step_by_step(result.step_by_step)
+
+        st.divider()
+
+        # Resumen
+        st.subheader("📝 Resumen Ejecutivo")
+        st.info(result.summary)
+
+        st.divider()
+
+        # Gráfica comparativa
+        diagram_component = DiagramComponent()
+        diagram_component.render_complexity_chart(result.complexity.big_o)
+
+        # Tabla comparativa
+        with st.expander("📊 Ver tabla de complejidades comunes"):
+            diagram_component.render_comparison_table()
+
+        st.divider()
+
+        # Diagrama de flujo
+        diagram_component.render_mermaid_diagram(result.diagram_mermaid)
+
+# Tab 3: Chat
+with tab3:
+    if st.session_state.analysis_result is None:
+        render_info_box(
+            "Chat No Disponible",
+            "Primero analiza un algoritmo para poder hacer preguntas sobre él.",
+            "info"
+        )
+    else:
+        render_section_header("Chat Interactivo", "💬")
+
+        st.markdown("""
+        Haz preguntas sobre el análisis realizado. Por ejemplo:
+        - "¿Por qué la complejidad es cuadrática?"
+        - "¿Cómo puedo mejorar la eficiencia?"
+        - "¿Qué pasa si cambio el bucle interno?"
+        """)
+
+        # Mostrar mensajes del chat
+        for msg in st.session_state.chat_messages:
+            with st.chat_message(msg["role"]):
+                st.write(msg["content"])
+
+        # Input del chat
+        if prompt := st.chat_input("Pregunta sobre el análisis..."):
+            # Agregar mensaje del usuario
+            st.session_state.chat_messages.append({
+                "role": "user",
+                "content": prompt
+            })
+
+            with st.chat_message("user"):
+                st.write(prompt)
+
+            # Obtener respuesta
+            with st.chat_message("assistant"):
+                with st.spinner("🤔 Pensando..."):
+                    try:
+                        client = GroqClient(api_key)
+                        analyzer = ComplexityAnalyzer(client)
+                        response = analyzer.chat(
+                            question=prompt,
+                            context=st.session_state.analysis_result
+                        )
+                        st.write(response)
+
+                        # Guardar respuesta
+                        st.session_state.chat_messages.append({
+                            "role": "assistant",
+                            "content": response
+                        })
+                    except Exception as e:
+                        st.error(f"Error: {str(e)}")
+
+# Footer
+st.divider()
+col1, col2, col3 = st.columns(3)
+with col1:
+    st.markdown("📚 [Documentación](https://github.com/)")
+with col2:
+    st.markdown("🐛 [Reportar bug](https://github.com/)")
+with col3:
+    st.markdown("⭐ [GitHub](https://github.com/)")
+
+st.markdown("""
+<div style='text-align: center; color: #666; margin-top: 20px;'>
+    <p>Desarrollado con ❤️ usando Streamlit y Groq | Versión 1.0.0</p>
+</div>
+""", unsafe_allow_html=True)
