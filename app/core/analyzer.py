@@ -3,10 +3,10 @@ Orquestador principal del análisis de complejidad.
 """
 
 from typing import Optional
-from .models import AnalysisResult, ComplexityNotation, AlgorithmType, PatternType, EfficiencyBadge
-from .parser import PseudocodeParser
-from .prompts import get_analysis_prompt, get_diagram_prompt, get_chat_prompt
-from ..llm.base import BaseLLMClient
+from app.core.models import AnalysisResult, ComplexityNotation, AlgorithmType, PatternType, EfficiencyBadge
+from app.core.parser import PseudocodeParser
+from app.core.prompts import get_analysis_prompt, get_diagram_prompt, get_chat_prompt
+from app.llm.base import BaseLLMClient
 
 
 class ComplexityAnalyzer:
@@ -106,8 +106,8 @@ class ComplexityAnalyzer:
             question=question,
             pseudocode=context.pseudocode,
             complexity=f"O: {context.complexity.big_o}, Ω: {context.complexity.big_omega}, Θ: {context.complexity.big_theta}",
-            algorithm_type=context.algorithm_type.value,
-            pattern=context.pattern_detected.value if context.pattern_detected else "No detectado",
+            algorithm_type=context.algorithm_type,
+            pattern=context.pattern_detected if context.pattern_detected else "No detectado",
             recurrence=context.recurrence_relation or "No aplica"
         )
 

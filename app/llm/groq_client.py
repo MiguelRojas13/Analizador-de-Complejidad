@@ -3,7 +3,7 @@ Cliente para Groq API (Llama 3.3 70B).
 """
 
 from groq import Groq
-from .base import BaseLLMClient
+from app.llm.base import BaseLLMClient
 
 
 class GroqClient(BaseLLMClient):

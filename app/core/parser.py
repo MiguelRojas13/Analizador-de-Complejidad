@@ -4,7 +4,7 @@ Parser básico para validar y analizar pseudocódigo.
 
 import re
 from typing import List
-from .models import ValidationResult, Token, Structure
+from app.core.models import ValidationResult, Token, Structure
 
 
 class PseudocodeParser:

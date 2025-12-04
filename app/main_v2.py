@@ -4,20 +4,24 @@ Aplicación principal mejorada de Streamlit para el analizador de complejidades.
 
 import streamlit as st
 import os
+import sys
 
-from core.analyzer import ComplexityAnalyzer
-from core.models import AnalysisResult
-from llm.groq_client import GroqClient
-from ui.components import (
+# Add parent directory to path to enable absolute imports
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from app.core.analyzer import ComplexityAnalyzer
+from app.core.models import AnalysisResult
+from app.llm.groq_client import GroqClient
+from app.ui.components import (
     render_complexity_badge,
     render_metric_card,
     render_step_by_step,
     render_info_box,
     render_section_header
 )
-from ui.diagrams import DiagramComponent
-from data.examples import get_all_examples, get_categories
-from config import config
+from app.ui.diagrams import DiagramComponent
+from app.data.examples import get_all_examples, get_categories
+from app.config import config
 
 # Configuración de la página
 st.set_page_config(
@@ -43,18 +47,41 @@ if 'selected_code' not in st.session_state:
 with st.sidebar:
     st.header("⚙️ Configuración")
 
-    # API Key
-    api_key = st.text_input(
-        "Groq API Key",
-        type="password",
-        value=config.GROQ_API_KEY,
-        help="Ingresa tu API key de Groq"
-    )
+    # API Key - Manejo seguro
+    # Si hay key en .env, usarla automáticamente sin mostrarla
+    env_api_key = config.GROQ_API_KEY
 
-    if not api_key:
-        st.warning("⚠️ Por favor ingresa tu API key de Groq")
-        st.markdown("[🔑 Obtén tu API key aquí](https://console.groq.com)")
-        st.stop()
+    if env_api_key:
+        # Hay key en .env - usarla directamente
+        api_key = env_api_key
+        st.success("✅ API Key configurada desde .env")
+        st.caption("La key está protegida y no se muestra por seguridad")
+
+        # Opción para usar una key diferente (opcional)
+        use_different_key = st.checkbox("🔄 Usar una API key diferente", value=False)
+
+        if use_different_key:
+            custom_key = st.text_input(
+                "Ingresa otra API Key de Groq",
+                type="password",
+                help="Esta key temporal reemplazará la del .env para esta sesión"
+            )
+            if custom_key:
+                api_key = custom_key
+                st.info("🔑 Usando API key personalizada para esta sesión")
+    else:
+        # No hay key en .env - solicitar una
+        api_key = st.text_input(
+            "Groq API Key",
+            type="password",
+            help="Ingresa tu API key de Groq. Recomendación: agrégala al archivo .env"
+        )
+
+        if not api_key:
+            st.warning("⚠️ Por favor ingresa tu API key de Groq")
+            st.markdown("[🔑 Obtén tu API key aquí](https://console.groq.com)")
+            st.info("💡 **Tip**: Agrega tu key al archivo `.env` para no tener que ingresarla cada vez")
+            st.stop()
 
     st.divider()
 
@@ -186,7 +213,7 @@ with tab2:
             st.info(f"📌 **Cota Fuerte:** {result.complexity.tight_bound}")
 
         # Badge de eficiencia
-        render_complexity_badge(result.efficiency_badge.value)
+        render_complexity_badge(result.efficiency_badge)
 
         st.divider()
 
@@ -194,17 +221,75 @@ with tab2:
         col1, col2 = st.columns(2)
         with col1:
             st.subheader("📂 Tipo de Algoritmo")
-            st.markdown(f"**{result.algorithm_type.value.capitalize()}**")
+            st.markdown(f"**{result.algorithm_type.capitalize()}**")
 
         with col2:
             st.subheader("🏷️ Patrón Detectado")
-            pattern_text = result.pattern_detected.value if result.pattern_detected else "No detectado"
+            pattern_text = result.pattern_detected if result.pattern_detected else "No detectado"
             st.markdown(f"**{pattern_text}**")
 
-        # Relación de recurrencia
-        if result.recurrence_relation:
+        # Relación de recurrencia (solo para algoritmos recursivos)
+        if result.recurrence_relation and result.algorithm_type == "recursivo":
+            st.divider()
             st.subheader("🔢 Relación de Recurrencia")
             st.code(result.recurrence_relation, language="text")
+            st.caption("💡 Esta relación matemática describe cómo el problema se divide en subproblemas más pequeños")
+
+        st.divider()
+
+        # Cálculo Matemático - Explicación de cómo se llega al resultado
+        st.subheader("🧮 Cálculo de Complejidad")
+        with st.expander("📐 Ver cálculo detallado", expanded=True):
+            st.markdown("### ¿Cómo se calcula la complejidad?")
+
+            # Mostrar el pseudocódigo analizado
+            st.code(result.pseudocode, language="text")
+
+            # Explicación del cálculo
+            if "O(n²)" in result.complexity.big_o or "O(n^2)" in result.complexity.big_o:
+                st.markdown("""
+                **Análisis:**
+                1. **Identificar bucles anidados**: Hay 2 bucles FOR, uno dentro del otro
+                2. **Contar iteraciones**:
+                   - Bucle externo: ejecuta **n veces**
+                   - Bucle interno: ejecuta **n veces** (por cada iteración del externo)
+                3. **Multiplicar**: n × n = **n²**
+                4. **Resultado**: La complejidad es **O(n²)** (cuadrática)
+
+                **En números reales:**
+                - Si n = 10 → 10 × 10 = **100 operaciones**
+                - Si n = 100 → 100 × 100 = **10,000 operaciones**
+                - Si n = 1000 → 1000 × 1000 = **1,000,000 operaciones** ⚠️
+                """)
+            elif "O(n)" in result.complexity.big_o and "log" not in result.complexity.big_o.lower():
+                st.markdown("""
+                **Análisis:**
+                1. **Identificar bucles**: Hay 1 bucle simple
+                2. **Contar iteraciones**: El bucle ejecuta **n veces**
+                3. **Resultado**: La complejidad es **O(n)** (lineal)
+
+                **En números reales:**
+                - Si n = 10 → **10 operaciones**
+                - Si n = 100 → **100 operaciones**
+                - Si n = 1000 → **1,000 operaciones** ✅
+                """)
+            elif "O(log n)" in result.complexity.big_o or "O(log" in result.complexity.big_o:
+                st.markdown("""
+                **Análisis:**
+                1. **Identificar división**: El problema se divide a la mitad en cada paso
+                2. **Contar divisiones**: Se necesitan **log₂(n)** pasos para llegar a 1
+                3. **Resultado**: La complejidad es **O(log n)** (logarítmica)
+
+                **En números reales:**
+                - Si n = 1000 → log₂(1000) ≈ **10 operaciones** 🚀
+                - Si n = 1,000,000 → log₂(1,000,000) ≈ **20 operaciones** ⚡
+                """)
+            else:
+                st.markdown(f"""
+                **Complejidad detectada:** {result.complexity.big_o}
+
+                Para más detalles sobre este tipo de complejidad, consulta el análisis paso a paso abajo.
+                """)
 
         st.divider()
 
@@ -220,8 +305,26 @@ with tab2:
         st.divider()
 
         # Gráfica comparativa
+        st.subheader("📈 Comparación Visual de Complejidades")
+        st.caption("Este gráfico muestra cómo crece el tiempo de ejecución según el tamaño de entrada (n)")
+
         diagram_component = DiagramComponent()
         diagram_component.render_complexity_chart(result.complexity.big_o)
+
+        # Explicación del gráfico
+        with st.expander("ℹ️ ¿Cómo leer este gráfico?"):
+            st.markdown("""
+            **Eje X (horizontal)**: Tamaño de entrada (n) - cuántos elementos procesa el algoritmo
+            **Eje Y (vertical)**: Tiempo de ejecución relativo - cuánto tarda el algoritmo
+
+            **Las líneas representan:**
+            - 🟢 **O(1)** y **O(log n)**: Crecimiento muy lento (óptimo)
+            - 🔵 **O(n)** y **O(n log n)**: Crecimiento moderado (eficiente)
+            - 🟡 **O(n²)**: Crecimiento rápido (aceptable para n pequeño)
+            - 🔴 **O(2ⁿ)**: Crecimiento explosivo (ineficiente)
+
+            **Tu algoritmo** está marcado con un punto en su línea correspondiente.
+            """)
 
         # Tabla comparativa
         with st.expander("📊 Ver tabla de complejidades comunes"):
@@ -230,7 +333,23 @@ with tab2:
         st.divider()
 
         # Diagrama de flujo
+        st.subheader("🔀 Diagrama de Flujo")
+        st.caption("Representación visual del flujo de ejecución del algoritmo")
+
         diagram_component.render_mermaid_diagram(result.diagram_mermaid)
+
+        with st.expander("ℹ️ ¿Cómo leer este diagrama?"):
+            st.markdown("""
+            **Símbolos:**
+            - 🟢 **Círculos**: Inicio y fin del algoritmo
+            - 🔵 **Rectángulos**: Operaciones y asignaciones
+            - 🟡 **Rombos**: Decisiones (IF, condiciones)
+            - ➡️ **Flechas**: Flujo de ejecución
+
+            **Sigue las flechas** para entender el orden de ejecución del algoritmo.
+            Los **bucles** se representan con flechas que vuelven hacia atrás.
+            """)
+
 
 # Tab 3: Chat
 with tab3:
